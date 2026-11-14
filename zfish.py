@@ -1,7 +1,8 @@
 # Prevod feedu Zfish do formatu Shoptet.
 # Autor: Martin Holcak
 #
-# Kazda varianta dodavatele (velikost, gramaz...) je samostatny produkt.
+# Kazda varianta dodavatele (velikost, gramaz...) je samostatny produkt,
+# krome obleceni - to ma velikosti jako varianty jednoho produktu.
 # Vse jde do skryte kategorie "Zfish feed", produkty jsou skryte.
 import html
 import json
@@ -17,6 +18,7 @@ DODAVATEL = "Zfish"
 VYSTUP = "public/zfish.xml"
 ZDROJ_JSON = "public/zfish-zdroj.json"
 ZNACKY = {"FILFISHING": "Filfishing"}
+OBLECENI = re.compile(r"OBLEČENÍ", re.I)
 
 
 def pole(blok, tag):
@@ -109,17 +111,27 @@ def main():
                                      ean=pole(p, "PARAM_EAN"),
                                      cena=cena(pole(p, "PARAM_PRICE_INCVAT")) or zaklad["cena"],
                                      sklad=sklad(pole(p, "PARAM_STOCK_VALUE"))))
+        obleceni = (len(varianty) > 0 and any(OBLECENI.search(c) for c in cesty)
+                    and all("velikost" in v["vparam"].lower() for v in varianty))
+        nove = []
         for v in varianty or [zaklad]:
             if v["kod"] in kody:
                 continue
             kody.add(v["kod"])
+            nove.append(v)
             zdroj.append({"kod": v["kod"], "rodic": kod, "nazev": v["nazev"], "zaklad": nazev,
                           "vparam": v.get("vparam", ""), "vhodnota": v.get("vhodnota", ""),
                           "vyrobce": vyrobce, "kategorie": cesty, "parametry": dalsi,
                           "cena": v["cena"], "sklad": v["sklad"], "ean": v["ean"],
                           "fotky": len(fotky), "popis": popis})
+        if not nove:
+            continue
+        skupiny = [nove] if obleceni else [[v] for v in nove]
+        for sk in skupiny:
+            v = sk[0]
+            jmeno = nazev if obleceni else v["nazev"]
             out.append("  <SHOPITEM>")
-            out.append(f"    <NAME>{cdata(v['nazev'])}</NAME>")
+            out.append(f"    <NAME>{cdata(jmeno)}</NAME>")
             if popis:
                 out.append(f"    <DESCRIPTION>{cdata(popis)}</DESCRIPTION>")
             if vyrobce:
@@ -132,22 +144,40 @@ def main():
             if fotky:
                 out.append("    <IMAGES>")
                 for i, o in enumerate(fotky):
-                    popisek = v["nazev"] if i == 0 else f"{v['nazev']} – foto {i + 1}"
+                    popisek = jmeno if i == 0 else f"{jmeno} – foto {i + 1}"
                     out.append(f"      <IMAGE description={quoteattr(popisek)}>{cdata(o)}</IMAGE>")
                 out.append("    </IMAGES>")
             out.append("    <VISIBILITY>hidden</VISIBILITY>")
-            out.append(f"    <CODE>{escape(v['kod'])}</CODE>")
-            if v["ean"]:
-                out.append(f"    <EAN>{escape(v['ean'])}</EAN>")
-            if v["cena"]:
-                out.append(f"    <PRICE_VAT>{v['cena']}</PRICE_VAT>")
-            out.append("    <CURRENCY>CZK</CURRENCY>")
-            out.append(f"    <VAT>{escape(v['dph'])}</VAT>")
-            out.append("    <STOCK>")
-            out.append(f"      <AMOUNT>{v['sklad']}</AMOUNT>")
-            out.append("    </STOCK>")
+            if obleceni:
+                out.append(f"    <VAT>{escape(v['dph'])}</VAT>")
+                out.append("    <CURRENCY>CZK</CURRENCY>")
+                out.append("    <VARIANTS>")
+                for x in sk:
+                    out.append("      <VARIANT>")
+                    out.append(f"        <CODE>{escape(x['kod'])}</CODE>")
+                    if x["ean"]:
+                        out.append(f"        <EAN>{escape(x['ean'])}</EAN>")
+                    if x["cena"]:
+                        out.append(f"        <PRICE_VAT>{x['cena']}</PRICE_VAT>")
+                    out.append(f"        <STOCK><AMOUNT>{x['sklad']}</AMOUNT></STOCK>")
+                    out.append("        <PARAMETERS><PARAMETER>")
+                    out.append(f"          <NAME>Velikost</NAME><VALUE>{escape(x['vhodnota'])}</VALUE>")
+                    out.append("        </PARAMETER></PARAMETERS>")
+                    out.append("      </VARIANT>")
+                out.append("    </VARIANTS>")
+            else:
+                out.append(f"    <CODE>{escape(v['kod'])}</CODE>")
+                if v["ean"]:
+                    out.append(f"    <EAN>{escape(v['ean'])}</EAN>")
+                if v["cena"]:
+                    out.append(f"    <PRICE_VAT>{v['cena']}</PRICE_VAT>")
+                out.append("    <CURRENCY>CZK</CURRENCY>")
+                out.append(f"    <VAT>{escape(v['dph'])}</VAT>")
+                out.append("    <STOCK>")
+                out.append(f"      <AMOUNT>{v['sklad']}</AMOUNT>")
+                out.append("    </STOCK>")
             out.append("  </SHOPITEM>")
-            pocet += 1
+            pocet += len(sk)
     out.append("</SHOP>")
 
     if pocet == 0:
