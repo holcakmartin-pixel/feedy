@@ -1,0 +1,60 @@
+/* Rybářský rádce – sestavení katalogu | mojeprivlac.cz | Martin Holčák
+ * Spouští se v GitHub Actions: stáhne veřejné XML feedy e-shopu a uloží katalog pro rádce.
+ *  - Heureka feed: název, cena, obrázek, parametry, DELIVERY_DATE (0 = skladem na našem skladě)
+ *  - Google feed: kategorie e-shopu (product_type) pro kvíz (Přívlač / Kaprařina / Plavaná…)
+ * Výstup (malé soubory, aby se zákazníkovi stahovalo jen to nutné):
+ *  - <out>/index.json   hledací index: [název, cena, skladem, kategorie#, cílové ryby, značka#]
+ *  - <out>/d/<n>.json   detaily po 1000 produktech: [url, obrázek, dodací lhůta]
+ * Použití: node build-katalog.mjs public/radce */
+import fs from 'fs';
+
+const SHOP = 'https://www.mojeprivlac.cz';
+const OUT = process.argv[2] || 'radce';
+const SHARD = 1000;
+const IMG = 'https://cdn.myshoptet.com/usr/www.mojeprivlac.cz/user/shop/';
+
+const dec = s => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')
+  .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'")
+  .replace(/\s+/g, ' ').trim();
+const tag = (b, n) => { const m = b.match(new RegExp('<' + n + '>([\\s\\S]*?)</' + n + '>')); return m ? dec(m[1]) : ''; };
+
+async function get(path) {
+  const r = await fetch(SHOP + path);
+  if (!r.ok) throw new Error(path + ' ' + r.status);
+  return r.text();
+}
+
+// kategorie e-shopu podle Google feedu
+const catOf = new Map();
+for (const b of (await get('/google/export/products.xml')).match(/<item>[\s\S]*?<\/item>/g) || []) {
+  catOf.set(tag(b, 'g:id'), tag(b, 'g:product_type'));
+}
+
+const C = [], Ci = new Map(), B = [], Bi = new Map();
+const dict = (arr, map, v) => { if (!map.has(v)) { map.set(v, arr.length); arr.push(v); } return map.get(v); };
+
+const items = [];
+for (const b of (await get('/heureka/export/products.xml')).match(/<SHOPITEM>[\s\S]*?<\/SHOPITEM>/g) || []) {
+  const id = tag(b, 'ITEM_ID'), name = tag(b, 'PRODUCTNAME'), url = tag(b, 'URL');
+  if (!id || !name || !url) continue;
+  const dd = tag(b, 'DELIVERY_DATE');
+  const fish = (b.match(/<PARAM>[\s\S]*?<\/PARAM>/g) || [])
+    .filter(p => tag(p, 'PARAM_NAME') === 'Cílová ryba').map(p => tag(p, 'VAL')).join(',');
+  const img = tag(b, 'IMGURL').replace(/\?.*$/, '');
+  items.push({
+    s: dd === '0' ? 1 : 0,
+    idx: [name, Math.round(parseFloat(tag(b, 'PRICE_VAT').replace(',', '.'))) || 0, dd === '0' ? 1 : 0,
+      dict(C, Ci, catOf.get(id) || ''), fish, dict(B, Bi, tag(b, 'MANUFACTURER'))],
+    det: [url.replace(SHOP, ''), img.startsWith(IMG + 'orig/') ? img.slice(IMG.length + 5) : img, dd === '0' ? 0 : (parseInt(dd) || 0)],
+  });
+}
+if (items.length < 1000) throw new Error('feed too small: ' + items.length); // ochrana před prázdným feedem
+
+fs.mkdirSync(OUT + '/d', { recursive: true });
+const at = new Date().toISOString();
+fs.writeFileSync(OUT + '/index.json', JSON.stringify({ at, shard: SHARD, img: IMG, c: C, b: B, n: items.map(i => i.idx) }));
+for (let k = 0; k * SHARD < items.length; k++) {
+  fs.writeFileSync(`${OUT}/d/${k}.json`, JSON.stringify(items.slice(k * SHARD, (k + 1) * SHARD).map(i => i.det)));
+}
+console.log('katalog:', items.length, 'produktů,', items.filter(i => i.s).length, 'skladem,',
+  Math.round(fs.statSync(OUT + '/index.json').size / 1024), 'kB index');
