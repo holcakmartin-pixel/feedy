@@ -3,7 +3,9 @@
  *  - Heureka feed: název, cena, obrázek, parametry, DELIVERY_DATE (0 = skladem na našem skladě)
  *  - Google feed: kategorie e-shopu (product_type) pro kvíz (Přívlač / Kaprařina / Plavaná…)
  * Výstup (malé soubory, aby se zákazníkovi stahovalo jen to nutné):
- *  - <out>/index.json   hledací index: [název, cena, skladem, kategorie#, cílové ryby, značka#]
+ *  - Export produktů v kategorii TROUT AREA (tajný odkaz v proměnné TROUT_EXPORT_URL, nepovinné):
+ *    označí nástrahy, které jsou zařazené i v Trout Area
+ *  - <out>/index.json   hledací index: [název, cena, skladem, kategorie#, cílové ryby, značka#, trout area 0/1]
  *  - <out>/d/<n>.json   detaily po 1000 produktech: [url, obrázek, dodací lhůta]
  * Použití: node build-katalog.mjs public/radce */
 import fs from 'fs';
@@ -30,6 +32,19 @@ for (const b of (await get('/google/export/products.xml')).match(/<item>[\s\S]*?
   catOf.set(tag(b, 'g:id'), tag(b, 'g:product_type'));
 }
 
+// produkty zařazené v TROUT AREA (export „Kategorie“ omezený na kategorii TROUT AREA)
+const trout = new Set();
+if (process.env.TROUT_EXPORT_URL) {
+  try {
+    const r = await fetch(process.env.TROUT_EXPORT_URL.trim());
+    if (!r.ok) throw new Error('trout ' + r.status);
+    const buf = await r.arrayBuffer();
+    let txt = new TextDecoder('utf-8').decode(buf);
+    if (txt.slice(0, 20000).includes('\uFFFD')) txt = new TextDecoder('windows-1250').decode(buf);
+    for (const l of txt.split(/\r?\n/).slice(1)) { const c = l.split(';')[0].replace(/^"|"$/g, ''); if (c) trout.add(c); }
+  } catch (e) { console.log('trout area export nedostupný:', e.message); }
+}
+
 const C = [], Ci = new Map(), B = [], Bi = new Map();
 const dict = (arr, map, v) => { if (!map.has(v)) { map.set(v, arr.length); arr.push(v); } return map.get(v); };
 
@@ -44,7 +59,7 @@ for (const b of (await get('/heureka/export/products.xml')).match(/<SHOPITEM>[\s
   items.push({
     s: dd === '0' ? 1 : 0,
     idx: [name, Math.round(parseFloat(tag(b, 'PRICE_VAT').replace(',', '.'))) || 0, dd === '0' ? 1 : 0,
-      dict(C, Ci, catOf.get(id) || ''), fish, dict(B, Bi, tag(b, 'MANUFACTURER'))],
+      dict(C, Ci, catOf.get(id) || ''), fish, dict(B, Bi, tag(b, 'MANUFACTURER')), trout.has(id) ? 1 : 0],
     det: [url.replace(SHOP, ''), img.startsWith(IMG + 'orig/') ? img.slice(IMG.length + 5) : img, dd === '0' ? 0 : (parseInt(dd) || 0)],
   });
 }
@@ -56,5 +71,5 @@ fs.writeFileSync(OUT + '/index.json', JSON.stringify({ at, shard: SHARD, img: IM
 for (let k = 0; k * SHARD < items.length; k++) {
   fs.writeFileSync(`${OUT}/d/${k}.json`, JSON.stringify(items.slice(k * SHARD, (k + 1) * SHARD).map(i => i.det)));
 }
-console.log('katalog:', items.length, 'produktů,', items.filter(i => i.s).length, 'skladem,',
+console.log('katalog:', items.length, 'produktů,', items.filter(i => i.s).length, 'skladem,', trout.size, 'kódů trout area,',
   Math.round(fs.statSync(OUT + '/index.json').size / 1024), 'kB index');
