@@ -86,13 +86,15 @@ for (const b of (await get('/heureka/export/products.xml')).match(/<SHOPITEM>[\s
   const id = tag(b, 'ITEM_ID'), name = tag(b, 'PRODUCTNAME'), url = tag(b, 'URL');
   if (!id || !name || !url) continue;
   const dd = tag(b, 'DELIVERY_DATE');
-  const fish = (b.match(/<PARAM>[\s\S]*?<\/PARAM>/g) || [])
-    .filter(p => tag(p, 'PARAM_NAME') === 'Cílová ryba').map(p => tag(p, 'VAL')).join(',');
+  const params = b.match(/<PARAM>[\s\S]*?<\/PARAM>/g) || [];
+  const fish = params.filter(p => tag(p, 'PARAM_NAME') === 'Cílová ryba').map(p => tag(p, 'VAL')).join(',');
+  // Trout Area: parametr produktu, případně export kategorie
+  const ta = trout.has(id) || params.some(p => tag(p, 'PARAM_NAME') === 'Trout Area');
   const img = tag(b, 'IMGURL').replace(/\?.*$/, '');
   items.push({
     s: dd === '0' ? 1 : 0,
     idx: [name, Math.round(parseFloat(tag(b, 'PRICE_VAT').replace(',', '.'))) || 0, dd === '0' ? 1 : 0,
-      dict(C, Ci, catOf.get(id) || catOfSlug.get(slugOf(url)) || ''), fish, dict(B, Bi, tag(b, 'MANUFACTURER')), trout.has(id) ? 1 : 0],
+      dict(C, Ci, catOf.get(id) || catOfSlug.get(slugOf(url)) || ''), fish, dict(B, Bi, tag(b, 'MANUFACTURER')), ta ? 1 : 0],
     det: [url.replace(SHOP, ''), img.startsWith(IMG + 'orig/') ? img.slice(IMG.length + 5) : img, dd === '0' ? 0 : (parseInt(dd) || 0)],
   });
 }
@@ -104,6 +106,6 @@ fs.writeFileSync(OUT + '/index.json', JSON.stringify({ at, shard: SHARD, img: IM
 for (let k = 0; k * SHARD < items.length; k++) {
   fs.writeFileSync(`${OUT}/d/${k}.json`, JSON.stringify(items.slice(k * SHARD, (k + 1) * SHARD).map(i => i.det)));
 }
-console.log('katalog:', items.length, 'produktů,', items.filter(i => i.s).length, 'skladem,', trout.size, 'kódů trout area,',
+console.log('katalog:', items.length, 'produktů,', items.filter(i => i.s).length, 'skladem,', items.filter(i => i.idx[6]).length, 'trout area,',
   Math.round(fs.statSync(OUT + '/index.json').size / 1024), 'kB index');
 }
