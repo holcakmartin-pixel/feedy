@@ -28,6 +28,11 @@ jobs:
       - run: python prevod.py
       - run: python zfish.py
         continue-on-error: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node radce/build-katalog.mjs public/radce
+        continue-on-error: true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
