@@ -57,8 +57,13 @@ async function build() {
 
 // kategorie e-shopu podle Google feedu
 const catOf = new Map();
+// kategorie podle adresy výchozí kategorie (první část URL) – pro produkty, jejichž id se v Google feedu liší
+const slugOf = u => (u.match(/^https?:\/\/[^/]+\/([^/]+)\//) || [])[1] || '';
+const catOfSlug = new Map();
 for (const b of (await get('/google/export/products.xml')).match(/<item>[\s\S]*?<\/item>/g) || []) {
-  catOf.set(tag(b, 'g:id'), tag(b, 'g:product_type'));
+  const pt = tag(b, 'g:product_type');
+  catOf.set(tag(b, 'g:id'), pt);
+  if (pt) catOfSlug.set(slugOf(tag(b, 'link')), pt);
 }
 
 // produkty zařazené v TROUT AREA (export „Kategorie“ omezený na kategorii TROUT AREA)
@@ -87,7 +92,7 @@ for (const b of (await get('/heureka/export/products.xml')).match(/<SHOPITEM>[\s
   items.push({
     s: dd === '0' ? 1 : 0,
     idx: [name, Math.round(parseFloat(tag(b, 'PRICE_VAT').replace(',', '.'))) || 0, dd === '0' ? 1 : 0,
-      dict(C, Ci, catOf.get(id) || ''), fish, dict(B, Bi, tag(b, 'MANUFACTURER')), trout.has(id) ? 1 : 0],
+      dict(C, Ci, catOf.get(id) || catOfSlug.get(slugOf(url)) || ''), fish, dict(B, Bi, tag(b, 'MANUFACTURER')), trout.has(id) ? 1 : 0],
     det: [url.replace(SHOP, ''), img.startsWith(IMG + 'orig/') ? img.slice(IMG.length + 5) : img, dd === '0' ? 0 : (parseInt(dd) || 0)],
   });
 }
