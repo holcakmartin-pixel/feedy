@@ -32,6 +32,8 @@ jobs:
         with:
           node-version: 22
       - run: node radce/build-katalog.mjs public/radce
+        env:
+          TROUT_EXPORT_URL: ${{ secrets.TROUT_EXPORT_URL }}
         continue-on-error: true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
